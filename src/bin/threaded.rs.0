@@ -1,0 +1,116 @@
+use std::time::Instant;
+use std::sync::{Arc,Mutex};
+use std::thread;
+
+const SIZE :usize = 9;
+const MAX_THREADS :usize = 16;
+
+fn main() {
+    let start = Instant::now();
+
+    let counter = Arc::new(Mutex::new(0));
+    let grid_size = SIZE*(SIZE+1)/2;
+    let mut grid = vec![vec![0; grid_size]; grid_size];
+    let mut squares = vec![0; SIZE+1];
+    let mut solutions = Vec::<Vec::<Vec::<usize>>>::new();
+
+    for i in 1..SIZE+1 {
+        squares[i] = i;
+    }
+
+    find_solutions(&mut grid, &mut squares, &mut solutions, 0, start, counter);
+    
+    let end = Instant::now();
+    println!("Elapsed time: {:?}", end.duration_since(start));
+
+}
+
+fn find_solutions(grid: &mut Vec<Vec<usize>>,
+                 squares: &mut Vec<usize>,
+                 solutions: &mut Vec<Vec<Vec<usize>>>,
+                 start_row: usize,
+                 start: Instant,
+                 counter: Arc<Mutex<usize>>) {
+    let mut handles = vec![];
+    let mut done = true;
+    for i in 1..squares.len() {
+        if squares[i] > 0 {
+            done = false;
+        } 
+    }
+    if done == true {
+        solutions.push(grid.clone());
+        println!("Solution {}", solutions.len());
+        let end = Instant::now();
+        println!("Elapsed time: {:?}", end.duration_since(start));
+        print_grid(grid);
+        return;
+    }
+    'outer: for j in start_row..grid.len() {
+        let mut skip = 0;
+        for i in 0..grid.len() {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            if grid[j][i] == 0 {
+                'square: for n in (1..squares.len()).rev() {
+                    if squares[n] == 0 { continue } ;
+                    if i+n > grid.len() { continue };
+                    if j+n > grid.len() { break 'outer };
+                    for x in i..i+n {
+                        if grid[j][x] > 0 { continue 'square };
+                    }
+                    for y in j..j+n {
+                        grid[y][i] = n;
+                    }
+                    squares[n] -= 1;
+                    let mut num = counter.lock().unwrap();
+                    if *num <= MAX_THREADS {
+                        *num += 1;
+                        drop(num);
+                        let mut new_solutions = Vec::<Vec::<Vec::<usize>>>::new();
+                        let mut new_grid = grid.clone();
+                        let mut new_squares = squares.clone();
+                        let new_counter = Arc::clone(&counter);
+                        let handle = thread::spawn(move || {
+                            find_solutions(&mut new_grid,
+                                           &mut new_squares,
+                                           &mut new_solutions,
+                                           start_row,
+                                           start,
+                                           new_counter);
+                        });
+                        handles.push(handle);
+                    } else {
+                        drop(num);
+                        find_solutions(grid, squares, solutions, start_row, start,Arc::clone(&counter));
+                    }
+                    squares[n] += 1;
+                    for y in j..j+n {
+                        grid[y][i] = 0;
+                    }
+                }
+                break 'outer;
+            } else {
+                skip = grid[j][i]-1;
+            }
+        }
+    }
+    for handle in handles {
+        handle.join().unwrap();
+        let mut num = counter.lock().unwrap();
+            *num -= 1;
+    }
+}
+
+fn print_grid(grid: &Vec<Vec<usize>>) {
+    for line in grid {
+        for c in line {
+            print!("{c}");
+        }
+        println!("");
+    }
+    println!("");
+}
+    
